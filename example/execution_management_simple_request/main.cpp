@@ -59,9 +59,9 @@ int main(int argc, char** argv) {
     session.sendRequest(request);
   } else if (mode == "amend_order") {
     if (argc != 5) {
-      std::cerr << "Usage: " << argv[0] << " amend_order <symbol> <order id>\n"
+      std::cerr << "Usage: " << argv[0] << " amend_order <symbol> <order id> <order quantity>\n"
                 << "Example:\n"
-                << "    " << argv[0] << " amend_order BTC-USDT 4" << std::endl;
+                << "    " << argv[0] << " amend_order BTC-USDT 4 0.002" << std::endl;
       session.stop();
       return EXIT_FAILURE;
     }
