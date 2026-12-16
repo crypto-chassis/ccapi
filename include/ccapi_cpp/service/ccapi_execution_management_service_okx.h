@@ -216,10 +216,10 @@ class ExecutionManagementServiceOkx : public ExecutionManagementService {
         if (!symbolId.empty()) {
           this->appendSymbolId(queryString, symbolId);
         }
-        if (queryString.back() == '&') {
+        if (!queryString.empty() && queryString.back() == '&') {
           queryString.pop_back();
         }
-        req.target(this->getOrderTarget + "?" + queryString);
+        req.target(queryString.empty() ? this->getOrderTarget : this->getOrderTarget + "?" + queryString);
         this->signRequest(req, "", credential);
       } break;
       case Request::Operation::GET_OPEN_ORDERS: {
@@ -234,7 +234,7 @@ class ExecutionManagementServiceOkx : public ExecutionManagementService {
         if (!symbolId.empty()) {
           this->appendSymbolId(queryString, symbolId);
         }
-        if (queryString.back() == '&') {
+        if (!queryString.empty() && queryString.back() == '&') {
           queryString.pop_back();
         }
         req.target(queryString.empty() ? this->getOpenOrdersTarget : this->getOpenOrdersTarget + "?" + queryString);
