@@ -14,6 +14,7 @@ endif()
 message(STATUS "CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}")
 get_filename_component(CCAPI_PROJECT_DIR ../ ABSOLUTE)
 message(STATUS "CCAPI_PROJECT_DIR: ${CCAPI_PROJECT_DIR}")
+include(${CCAPI_PROJECT_DIR}/cmake/rapidjson.cmake)
 
 if(NOT BOOST_INCLUDE_DIR)
   include(ExternalProject)
@@ -33,7 +34,7 @@ if(NOT RAPIDJSON_INCLUDE_DIR)
   include(ExternalProject)
   ExternalProject_Add(
     rapidjson
-    URL https://github.com/Tencent/rapidjson/archive/3b2441b87f99ab65f37b141a7b548ebadb607b96.tar.gz
+    URL ${CCAPI_RAPIDJSON_URL}
     SOURCE_DIR "${CMAKE_BINARY_DIR}/rapidjson"
     CONFIGURE_COMMAND ""
     BUILD_COMMAND ""

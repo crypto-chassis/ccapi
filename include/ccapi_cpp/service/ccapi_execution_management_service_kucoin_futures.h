@@ -62,6 +62,7 @@ class ExecutionManagementServiceKucoinFutures : public ExecutionManagementServic
         CCAPI_LOGGER_FATAL(CCAPI_UNSUPPORTED_VALUE);
     }
   }
+
   void extractOrderInfo(Element& element, const rj::Value& x,
                         const std::map<std::string_view, std::pair<std::string_view, JsonDataType>>& extractionFieldNameMap,
                         const std::map<std::string_view, std::function<std::string(const std::string&)>> conversionMap = {}) override {
