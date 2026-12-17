@@ -52,7 +52,7 @@ class ExecutionManagementServiceOkx : public ExecutionManagementService {
     preSignedText += methodString;
     auto target = path;
     if (!queryString.empty()) {
-      target += queryString;
+      target += "?" + queryString;
     }
     preSignedText += target;
     preSignedText += body;
@@ -216,10 +216,10 @@ class ExecutionManagementServiceOkx : public ExecutionManagementService {
         if (!symbolId.empty()) {
           this->appendSymbolId(queryString, symbolId);
         }
-        if (queryString.back() == '&') {
+        if (!queryString.empty() && queryString.back() == '&') {
           queryString.pop_back();
         }
-        req.target(this->getOrderTarget + "?" + queryString);
+        req.target(queryString.empty() ? this->getOrderTarget : this->getOrderTarget + "?" + queryString);
         this->signRequest(req, "", credential);
       } break;
       case Request::Operation::GET_OPEN_ORDERS: {
@@ -234,7 +234,7 @@ class ExecutionManagementServiceOkx : public ExecutionManagementService {
         if (!symbolId.empty()) {
           this->appendSymbolId(queryString, symbolId);
         }
-        if (queryString.back() == '&') {
+        if (!queryString.empty() && queryString.back() == '&') {
           queryString.pop_back();
         }
         req.target(queryString.empty() ? this->getOpenOrdersTarget : this->getOpenOrdersTarget + "?" + queryString);
@@ -314,6 +314,7 @@ class ExecutionManagementServiceOkx : public ExecutionManagementService {
         {CCAPI_EM_ORDER_QUANTITY, std::make_pair("sz", JsonDataType::STRING)},
         {CCAPI_EM_ORDER_LIMIT_PRICE, std::make_pair("px", JsonDataType::STRING)},
         {CCAPI_EM_ORDER_CUMULATIVE_FILLED_QUANTITY, std::make_pair("accFillSz", JsonDataType::STRING)},
+        {CCAPI_EM_ORDER_AVERAGE_FILLED_PRICE, std::make_pair("avgPx", JsonDataType::STRING)},
         {CCAPI_EM_ORDER_STATUS, std::make_pair("state", JsonDataType::STRING)},
         {CCAPI_EM_ORDER_INSTRUMENT, std::make_pair("instId", JsonDataType::STRING)}};
     const rj::Value& data = document["data"];
