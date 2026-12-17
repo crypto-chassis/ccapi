@@ -95,6 +95,7 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 get_filename_component(CCAPI_PROJECT_DIR ../ ABSOLUTE)
 message(STATUS "CCAPI_PROJECT_DIR: ${CCAPI_PROJECT_DIR}")
+include(${CCAPI_PROJECT_DIR}/cmake/rapidjson.cmake)
 find_package(OpenSSL REQUIRED)
 message(STATUS "OPENSSL_INCLUDE_DIR: ${OPENSSL_INCLUDE_DIR}")
 message(STATUS "OPENSSL_CRYPTO_LIBRARY: ${OPENSSL_CRYPTO_LIBRARY}")
@@ -122,7 +123,7 @@ if(NOT CCAPI_LEGACY_USE_WEBSOCKETPP)
     include(ExternalProject)
     ExternalProject_Add(
       rapidjson
-      URL https://github.com/Tencent/rapidjson/archive/3b2441b87f99ab65f37b141a7b548ebadb607b96.tar.gz
+      URL ${CCAPI_RAPIDJSON_URL}
       SOURCE_DIR "${CMAKE_BINARY_DIR}/rapidjson"
       CONFIGURE_COMMAND ""
       BUILD_COMMAND ""

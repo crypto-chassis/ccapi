@@ -14,6 +14,7 @@ endif()
 message(STATUS "CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}")
 get_filename_component(CCAPI_PROJECT_DIR ../ ABSOLUTE)
 message(STATUS "CCAPI_PROJECT_DIR: ${CCAPI_PROJECT_DIR}")
+include(${CCAPI_PROJECT_DIR}/cmake/rapidjson.cmake)
 if(NOT CCAPI_LEGACY_USE_WEBSOCKETPP)
   message(STATUS "use boost beast websocket")
   if(NOT BOOST_INCLUDE_DIR)
@@ -34,7 +35,7 @@ if(NOT CCAPI_LEGACY_USE_WEBSOCKETPP)
     include(ExternalProject)
     ExternalProject_Add(
       rapidjson
-      URL https://github.com/Tencent/rapidjson/archive/refs/tags/v1.1.0.tar.gz
+      URL ${CCAPI_RAPIDJSON_URL}
       SOURCE_DIR "${CMAKE_BINARY_DIR}/rapidjson"
       CONFIGURE_COMMAND ""
       BUILD_COMMAND ""
