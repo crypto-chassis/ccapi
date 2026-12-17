@@ -32,6 +32,19 @@ class ExecutionManagementServiceBybitTest : public ::testing::Test {
     this->service->convertRequestForWebsocket(document, allocator, connection, request, wsRequestId, this->now, "BTCUSDT", this->credential);
   }
 
+  std::string convertRequest(const std::shared_ptr<WsConnection>& connection, Request::Operation operation, const std::map<std::string, std::string>& param,
+                             unsigned long wsRequestId = 1) {
+    Request request(operation, CCAPI_EXCHANGE_NAME_BYBIT, "BTCUSDT", "request-" + std::to_string(wsRequestId), this->credential);
+    request.appendParam(param);
+    rj::Document document;
+    rj::Document::AllocatorType& allocator = document.GetAllocator();
+    this->service->convertRequestForWebsocket(document, allocator, connection, request, wsRequestId, this->now, "BTCUSDT", this->credential);
+    rj::StringBuffer stringBuffer;
+    rj::Writer<rj::StringBuffer> writer(stringBuffer);
+    document.Accept(writer);
+    return stringBuffer.GetString();
+  }
+
   Event createEvent(const std::shared_ptr<WsConnection>& connection, const std::string& textMessage) {
     rj::Document document;
     document.Parse<rj::kParseNumbersAsStringsFlag>(textMessage.c_str());
@@ -52,11 +65,33 @@ TEST_F(ExecutionManagementServiceBybitTest, convertRequestForWebsocketRecordsReq
   EXPECT_EQ(this->service->requestCorrelationIdByWsRequestIdByConnectionIdMap.at(connection->id).at(1), "request-1");
 }
 
+TEST_F(ExecutionManagementServiceBybitTest, convertRequestForWebsocketAmendOrder) {
+  auto connection = this->createOrderEntryConnection();
+  const auto sendString = this->convertRequest(connection, Request::Operation::AMEND_ORDER,
+                                               {{CCAPI_EM_ORDER_ID, "123"}, {CCAPI_EM_ORDER_QUANTITY, "0.03"}, {CCAPI_EM_ORDER_LIMIT_PRICE, "26000"}});
+  rj::Document document;
+  document.Parse<rj::kParseNumbersAsStringsFlag>(sendString.c_str());
+  ASSERT_TRUE(document.IsObject());
+  EXPECT_EQ(std::string(document["op"].GetString()), "order.amend");
+  EXPECT_EQ(std::string(document["reqId"].GetString()), "1");
+  ASSERT_TRUE(document["args"].IsArray());
+  ASSERT_EQ(document["args"].Size(), 1);
+  const auto& arg = document["args"][0];
+  EXPECT_EQ(std::string(arg["category"].GetString()), "spot");
+  EXPECT_EQ(std::string(arg["symbol"].GetString()), "BTCUSDT");
+  EXPECT_EQ(std::string(arg["orderId"].GetString()), "123");
+  EXPECT_EQ(std::string(arg["qty"].GetString()), "0.03");
+  EXPECT_EQ(std::string(arg["price"].GetString()), "26000");
+  EXPECT_EQ(this->service->requestCorrelationIdByWsRequestIdByConnectionIdMap.at(connection->id).at(1), "request-1");
+}
+
 TEST_F(ExecutionManagementServiceBybitTest, createEventWebsocketResponse) {
   auto connection = this->createOrderEntryConnection();
-  for (const auto& operation : {Request::Operation::CREATE_ORDER, Request::Operation::CANCEL_ORDER}) {
+  for (const auto& operation : {Request::Operation::CREATE_ORDER, Request::Operation::AMEND_ORDER, Request::Operation::CANCEL_ORDER}) {
     this->convert(connection, operation, {{CCAPI_EM_ORDER_SIDE, CCAPI_EM_ORDER_SIDE_BUY}, {CCAPI_EM_ORDER_ID, "123"}});
-    const std::string op = operation == Request::Operation::CREATE_ORDER ? "order.create" : "order.cancel";
+    const std::string op = operation == Request::Operation::CREATE_ORDER  ? "order.create"
+                           : operation == Request::Operation::AMEND_ORDER ? "order.amend"
+                                                                          : "order.cancel";
     auto event = this->createEvent(connection, R"({"retCode":0,"retMsg":"OK","op":")" + op +
                                                    R"(","reqId":"1","result":{"orderId":"1517567648038502400","orderLinkId":"client-1"},"retExtInfo":{}})");
     ASSERT_EQ(event.getType(), Event::Type::RESPONSE);

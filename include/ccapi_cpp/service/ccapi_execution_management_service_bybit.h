@@ -421,7 +421,7 @@ class ExecutionManagementServiceBybit : public ExecutionManagementService {
             message.setElementList({element});
             messageList.emplace_back(std::move(message));
           }
-        } else if (op == "order.create" || op == "order.cancel") {
+        } else if (op == "order.create" || op == "order.amend" || op == "order.cancel") {
           unsigned long wsRequestId{};
           bool hasWsRequestId = false;
           auto reqIdIt = document.FindMember("reqId");
@@ -463,7 +463,9 @@ class ExecutionManagementServiceBybit : public ExecutionManagementService {
             std::vector<Element> elementList;
             Request::Operation operation = requestInfo.second;
             if (operation == Request::Operation::UNKNOWN) {
-              operation = op == "order.create" ? Request::Operation::CREATE_ORDER : Request::Operation::CANCEL_ORDER;
+              operation = op == "order.create"  ? Request::Operation::CREATE_ORDER
+                          : op == "order.amend" ? Request::Operation::AMEND_ORDER
+                                                : Request::Operation::CANCEL_ORDER;
             }
             auto messageTypeIt = this->requestOperationToMessageTypeMap.find(operation);
             message.setType(messageTypeIt != this->requestOperationToMessageTypeMap.end() ? messageTypeIt->second : Message::Type::RESPONSE_ERROR);
@@ -695,6 +697,21 @@ class ExecutionManagementServiceBybit : public ExecutionManagementService {
         }
         if (param.find("orderType") == param.end()) {
           arg.AddMember("orderType", rj::Value("Limit").Move(), allocator);
+        }
+        if (!symbolId.empty()) {
+          this->appendSymbolId(arg, allocator, symbolId, "symbol");
+        }
+        args.PushBack(arg, allocator);
+        document.AddMember("args", args, allocator);
+      } break;
+      case Request::Operation::AMEND_ORDER: {
+        document.AddMember("op", rj::Value("order.amend").Move(), allocator);
+        rj::Value args(rj::kArrayType);
+        const std::map<std::string, std::string> param = request.getFirstParamWithDefault();
+        rj::Value arg(rj::kObjectType);
+        this->appendParam(arg, allocator, param);
+        if (param.find("category") == param.end()) {
+          arg.AddMember("category", rj::Value("spot").Move(), allocator);
         }
         if (!symbolId.empty()) {
           this->appendSymbolId(arg, allocator, symbolId, "symbol");
