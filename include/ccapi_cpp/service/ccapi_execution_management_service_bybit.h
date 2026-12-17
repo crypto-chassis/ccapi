@@ -311,17 +311,28 @@ class ExecutionManagementServiceBybit : public ExecutionManagementService {
         {CCAPI_EM_ORDER_ID, std::make_pair("orderId", JsonDataType::STRING)},
         {CCAPI_EM_CLIENT_ORDER_ID, std::make_pair("orderLinkId", JsonDataType::STRING)},
     };
-    const rj::Value& data = document["data"];
-    if (data.IsObject()) {
+    // order.create / order.cancel responses carry the order in "result", while private subscription pushes use "data"
+    const rj::Value* payloadPtr = nullptr;
+    for (const auto& memberName : {"result", "data"}) {
+      auto it = document.FindMember(memberName);
+      if (it != document.MemberEnd()) {
+        payloadPtr = &it->value;
+        break;
+      }
+    }
+    if (payloadPtr != nullptr && payloadPtr->IsObject()) {
       Element element;
-      this->extractOrderInfo(element, data, extractionFieldNameMap);
+      this->extractOrderInfo(element, *payloadPtr, extractionFieldNameMap);
       elementList.emplace_back(std::move(element));
-    } else {
-      for (const auto& x : data.GetArray()) {
+    } else if (payloadPtr != nullptr && payloadPtr->IsArray()) {
+      for (const auto& x : payloadPtr->GetArray()) {
         Element element;
         this->extractOrderInfo(element, x, extractionFieldNameMap);
         elementList.emplace_back(std::move(element));
       }
+    }
+    if (elementList.empty()) {
+      elementList.emplace_back(Element());
     }
   }
 
@@ -411,8 +422,34 @@ class ExecutionManagementServiceBybit : public ExecutionManagementService {
             messageList.emplace_back(std::move(message));
           }
         } else if (op == "order.create" || op == "order.cancel") {
-          unsigned long wsRequestId = std::stoul(document["reqId"].GetString());
-          const auto& requestCorrelationId = this->requestCorrelationIdByWsRequestIdByConnectionIdMap.at(wsConnectionPtr->id).at(wsRequestId);
+          unsigned long wsRequestId{};
+          bool hasWsRequestId = false;
+          auto reqIdIt = document.FindMember("reqId");
+          if (reqIdIt != document.MemberEnd()) {
+            if (reqIdIt->value.IsString()) {
+              try {
+                std::size_t pos{};
+                const std::string requestId = reqIdIt->value.GetString();
+                wsRequestId = std::stoul(requestId, &pos);
+                hasWsRequestId = pos == requestId.size();
+              } catch (const std::exception&) {
+                hasWsRequestId = false;
+              }
+            } else if (reqIdIt->value.IsUint64()) {
+              wsRequestId = reqIdIt->value.GetUint64();
+              hasWsRequestId = true;
+            }
+          }
+          if (!hasWsRequestId) {
+            CCAPI_LOGGER_ERROR("received a websocket response without a request id: " + std::string(textMessageView));
+            return event;
+          }
+          const auto& requestInfo = this->eraseWebsocketRequestInfo(wsConnectionPtr->id, wsRequestId);
+          if (requestInfo.first.empty()) {
+            CCAPI_LOGGER_ERROR("received a websocket response for an unknown request id: " + std::string(textMessageView));
+            return event;
+          }
+          const auto& requestCorrelationId = requestInfo.first;
           event.setType(Event::Type::RESPONSE);
           std::string retCode = document["retCode"].GetString();
           if (retCode != "0") {
@@ -424,18 +461,17 @@ class ExecutionManagementServiceBybit : public ExecutionManagementService {
             messageList.emplace_back(std::move(message));
           } else {
             std::vector<Element> elementList;
-            std::string op = document["op"].GetString();
-            if (op == "order.create") {
-              message.setType(Message::Type::CREATE_ORDER);
-            } else if (op == "order.cancel") {
-              message.setType(Message::Type::CANCEL_ORDER);
+            Request::Operation operation = requestInfo.second;
+            if (operation == Request::Operation::UNKNOWN) {
+              operation = op == "order.create" ? Request::Operation::CREATE_ORDER : Request::Operation::CANCEL_ORDER;
             }
+            auto messageTypeIt = this->requestOperationToMessageTypeMap.find(operation);
+            message.setType(messageTypeIt != this->requestOperationToMessageTypeMap.end() ? messageTypeIt->second : Message::Type::RESPONSE_ERROR);
             this->extractOrderInfoFromRequest(elementList, document);
             message.setElementList(elementList);
             message.setCorrelationIdList({requestCorrelationId});
             messageList.emplace_back(std::move(message));
           }
-          this->requestCorrelationIdByWsRequestIdByConnectionIdMap.at(wsConnectionPtr->id).erase(wsRequestId);
         }
       }
     } else {

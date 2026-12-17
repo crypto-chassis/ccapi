@@ -142,6 +142,82 @@ TEST_F(ExecutionManagementServiceBitgetUtaTest, convertRequestCreateOrderUnchang
   EXPECT_EQ(std::string(document["orderType"].GetString()), "limit");
 }
 
+TEST_F(ExecutionManagementServiceBitgetUtaTest, createEventWebsocketTradePlaceOrder) {
+  Request request(Request::Operation::CREATE_ORDER, CCAPI_EXCHANGE_NAME_BITGET_UTA, "BTCUSDT", "UGDcnWL7", this->credential);
+  request.appendParam({{CCAPI_EM_ORDER_SIDE, CCAPI_EM_ORDER_SIDE_BUY}, {CCAPI_EM_ORDER_QUANTITY, "0.02"}, {CCAPI_EM_ORDER_LIMIT_PRICE, "25000"}});
+  auto wsConnection = std::make_shared<WsConnection>();
+  rj::Document requestDocument;
+  rj::Document::AllocatorType& allocator = requestDocument.GetAllocator();
+  const unsigned long wsRequestId = 1;
+  this->service->convertRequestForWebsocket(requestDocument, allocator, wsConnection, request, wsRequestId, this->now, "BTCUSDT", this->credential);
+  Subscription subscription(CCAPI_EXCHANGE_NAME_BITGET_UTA, "BTCUSDT", "ORDER_UPDATE", "", "bar");
+  const std::string textMessage =
+      R"({"event":"trade","id":"1","category":"spot","topic":"place-order","args":[{"symbol":"BTCUSDT","orderId":"1517567648038502400",)"
+      R"("clientOid":"1797542242000","cTime":"1797542243012"}],"code":"0","msg":"Success","ts":"1797542243015"})";
+  rj::Document document;
+  document.Parse<rj::kParseNumbersAsStringsFlag>(textMessage.c_str());
+  auto event = this->service->createEvent(wsConnection, subscription, textMessage, document, "trade", this->now);
+  ASSERT_EQ(event.getType(), Event::Type::RESPONSE);
+  ASSERT_EQ(event.getMessageList().size(), 1);
+  const auto& message = event.getMessageList().at(0);
+  EXPECT_EQ(message.getType(), Message::Type::CREATE_ORDER);
+  EXPECT_EQ(message.getCorrelationIdList(), std::vector<std::string>{"UGDcnWL7"});
+  EXPECT_EQ(message.getTimeReceived(), this->now);
+  ASSERT_EQ(message.getElementList().size(), 1);
+  const auto& element = message.getElementList().at(0);
+  EXPECT_EQ(element.getValue(CCAPI_EM_ORDER_ID), "1517567648038502400");
+  EXPECT_EQ(element.getValue(CCAPI_EM_CLIENT_ORDER_ID), "1797542242000");
+  EXPECT_EQ(element.getValue(CCAPI_EM_ORDER_INSTRUMENT), "BTCUSDT");
+  EXPECT_EQ(element.getValue(CCAPI_INSTRUMENT_TYPE), "spot");
+  EXPECT_TRUE(this->service->requestCorrelationIdByWsRequestIdByConnectionIdMap.at(wsConnection->id).empty());
+  EXPECT_TRUE(this->service->requestOperationByWsRequestIdByConnectionIdMap.at(wsConnection->id).empty());
+}
+
+TEST_F(ExecutionManagementServiceBitgetUtaTest, createEventWebsocketTradeCancelOrder) {
+  Request request(Request::Operation::CANCEL_ORDER, CCAPI_EXCHANGE_NAME_BITGET_UTA, "BTCUSDT", "UGDcnWL8", this->credential);
+  request.appendParam({{CCAPI_EM_ORDER_ID, "1517567648038502400"}});
+  auto wsConnection = std::make_shared<WsConnection>();
+  rj::Document requestDocument;
+  rj::Document::AllocatorType& allocator = requestDocument.GetAllocator();
+  this->service->convertRequestForWebsocket(requestDocument, allocator, wsConnection, request, 2, this->now, "BTCUSDT", this->credential);
+  Subscription subscription(CCAPI_EXCHANGE_NAME_BITGET_UTA, "BTCUSDT", "ORDER_UPDATE", "", "bar");
+  const std::string textMessage =
+      R"({"event":"trade","id":"2","category":"spot","topic":"cancel-order","args":[{"symbol":"BTCUSDT","orderId":"1517567648038502400",)"
+      R"("clientOid":"1797542242000"}],"code":"0","msg":"Success"})";
+  rj::Document document;
+  document.Parse<rj::kParseNumbersAsStringsFlag>(textMessage.c_str());
+  auto event = this->service->createEvent(wsConnection, subscription, textMessage, document, "trade", this->now);
+  ASSERT_EQ(event.getType(), Event::Type::RESPONSE);
+  ASSERT_EQ(event.getMessageList().size(), 1);
+  const auto& message = event.getMessageList().at(0);
+  EXPECT_EQ(message.getType(), Message::Type::CANCEL_ORDER);
+  EXPECT_EQ(message.getCorrelationIdList(), std::vector<std::string>{"UGDcnWL8"});
+  ASSERT_EQ(message.getElementList().size(), 1);
+  EXPECT_EQ(message.getElementList().at(0).getValue(CCAPI_EM_ORDER_ID), "1517567648038502400");
+  EXPECT_EQ(message.getElementList().at(0).getValue(CCAPI_EM_CLIENT_ORDER_ID), "1797542242000");
+}
+
+TEST_F(ExecutionManagementServiceBitgetUtaTest, createEventWebsocketTradeResponseError) {
+  Request request(Request::Operation::CREATE_ORDER, CCAPI_EXCHANGE_NAME_BITGET_UTA, "BTCUSDT", "UGDcnWL9", this->credential);
+  request.appendParam({{CCAPI_EM_ORDER_SIDE, CCAPI_EM_ORDER_SIDE_BUY}, {CCAPI_EM_ORDER_QUANTITY, "0.02"}, {CCAPI_EM_ORDER_LIMIT_PRICE, "25000"}});
+  auto wsConnection = std::make_shared<WsConnection>();
+  rj::Document requestDocument;
+  rj::Document::AllocatorType& allocator = requestDocument.GetAllocator();
+  this->service->convertRequestForWebsocket(requestDocument, allocator, wsConnection, request, 3, this->now, "BTCUSDT", this->credential);
+  Subscription subscription(CCAPI_EXCHANGE_NAME_BITGET_UTA, "BTCUSDT", "ORDER_UPDATE", "", "bar");
+  const std::string textMessage = R"({"event":"trade","id":"3","category":"spot","topic":"place-order","args":[],"code":"43025","msg":"Insufficient balance"})";
+  rj::Document document;
+  document.Parse<rj::kParseNumbersAsStringsFlag>(textMessage.c_str());
+  auto event = this->service->createEvent(wsConnection, subscription, textMessage, document, "trade", this->now);
+  ASSERT_EQ(event.getType(), Event::Type::RESPONSE);
+  ASSERT_EQ(event.getMessageList().size(), 1);
+  const auto& message = event.getMessageList().at(0);
+  EXPECT_EQ(message.getType(), Message::Type::RESPONSE_ERROR);
+  EXPECT_EQ(message.getCorrelationIdList(), std::vector<std::string>{"UGDcnWL9"});
+  EXPECT_FALSE(message.getElementList().at(0).getValue(CCAPI_ERROR_MESSAGE).empty());
+  EXPECT_TRUE(this->service->requestCorrelationIdByWsRequestIdByConnectionIdMap.at(wsConnection->id).empty());
+}
+
 }  // namespace ccapi
 #endif
 #endif

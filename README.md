@@ -777,7 +777,7 @@ request.appendParam({
 #### Send request by Websocket API
 `CREATE_ORDER`, `AMEND_ORDER`, `AMEND_ORDER_KEEP_PRIORITY` and `CANCEL_ORDER` can be sent by the Websocket API. The response of the request is delivered as an `Event::Type::RESPONSE` event whose messages bear the correlation id of the request (or as `Event::Type::RESPONSE_ERROR` if the exchange rejects the request).
 
-For okx, cryptocom:
+For bitget-uta, okx, cryptocom:
 ```
 std::string websocketOrderEntrySubscriptionCorrelationId("any");
 Subscription subscription("bybit", "", "ORDER_UPDATE", "", websocketOrderEntrySubscriptionCorrelationId);
@@ -791,10 +791,7 @@ request.appendParam({
 });
 session.sendRequestByWebsocket(websocketOrderEntrySubscriptionCorrelationId, request);
 ```
-For bybit, binance, binance-usds-futures, binance-coin-futures, bitget-uta, kraken, gateio, gateio-perpetual-futures:
-
-Gate.io WebSocket order requests include `X-Gate-Channel-Id` in `payload.req_header`, using `CCAPI_GATEIO_API_CHANNEL_ID`.
-
+For bybit, binance, binance-usds-futures, binance-coin-futures, kraken, gateio, gateio-perpetual-futures:
 ```
 std::string websocketOrderEntrySubscriptionCorrelationId("any");
 Subscription subscription_1("bybit", "", "ORDER_UPDATE");
@@ -807,16 +804,6 @@ request.appendParam({
     {"SIDE", "BUY"},
     {"LIMIT_PRICE", "20000"},
     {"QUANTITY", "0.001"},
-});
-session.sendRequestByWebsocket(websocketOrderEntrySubscriptionCorrelationId, request);
-```
-
-`AMEND_ORDER_KEEP_PRIORITY` amends the order in place so that its queue priority is retained where the exchange supports it (binance spot, kraken). Exchanges that cannot keep the priority while amending reject the request with `Event::Type::RESPONSE_ERROR`.
-```
-Request request(Request::Operation::AMEND_ORDER_KEEP_PRIORITY, "binance", "BTCUSDT");
-request.appendParam({
-    {"ORDER_ID", "123456789"},
-    {"QUANTITY", "0.002"},
 });
 session.sendRequestByWebsocket(websocketOrderEntrySubscriptionCorrelationId, request);
 ```

@@ -605,34 +605,34 @@ class ExecutionManagementServiceBitgetUta : public ExecutionManagementService {
       auto messageTypeIt = this->requestOperationToMessageTypeMap.find(requestInfo.second);
       message.setType(messageTypeIt != this->requestOperationToMessageTypeMap.end() ? messageTypeIt->second : Message::Type::RESPONSE_ERROR);
       std::vector<Element> elementList;
-      const rj::Value* dataPtr = nullptr;
-      auto dataIt = document.FindMember("data");
-      if (dataIt != document.MemberEnd()) {
-        dataPtr = &dataIt->value;
+      // the trade responses carry the order payload in "args" (e.g. {"event":"trade","topic":"place-order","args":[{...}]})
+      const rj::Value* payloadPtr = nullptr;
+      for (const auto& memberName : {"args", "data"}) {
+        auto it = document.FindMember(memberName);
+        if (it != document.MemberEnd()) {
+          payloadPtr = &it->value;
+          break;
+        }
       }
-      if (dataPtr != nullptr && dataPtr->IsArray()) {
-        for (const auto& x : dataPtr->GetArray()) {
+      auto categoryIt = document.FindMember("category");
+      const bool hasCategory = categoryIt != document.MemberEnd() && categoryIt->value.IsString();
+      auto appendElement = [&](const rj::Value& x) {
+        Element element;
+        this->extractOrderInfo(element, x, orderFieldNameMap());
+        if (hasCategory && x.FindMember("category") == x.MemberEnd()) {
+          element.insert(CCAPI_INSTRUMENT_TYPE, categoryIt->value.GetString());
+        }
+        elementList.emplace_back(std::move(element));
+      };
+      if (payloadPtr != nullptr && payloadPtr->IsArray()) {
+        for (const auto& x : payloadPtr->GetArray()) {
           if (!x.IsObject()) {
             continue;
           }
-          Element element;
-          for (const auto& key : {std::make_pair(CCAPI_EM_ORDER_ID, "orderId"), std::make_pair(CCAPI_EM_CLIENT_ORDER_ID, "clientOid")}) {
-            auto xIt = x.FindMember(key.second);
-            if (xIt != x.MemberEnd() && xIt->value.IsString()) {
-              element.insert(key.first, xIt->value.GetString());
-            }
-          }
-          elementList.emplace_back(std::move(element));
+          appendElement(x);
         }
-      } else if (dataPtr != nullptr && dataPtr->IsObject()) {
-        Element element;
-        for (const auto& key : {std::make_pair(CCAPI_EM_ORDER_ID, "orderId"), std::make_pair(CCAPI_EM_CLIENT_ORDER_ID, "clientOid")}) {
-          auto xIt = dataPtr->FindMember(key.second);
-          if (xIt != dataPtr->MemberEnd() && xIt->value.IsString()) {
-            element.insert(key.first, xIt->value.GetString());
-          }
-        }
-        elementList.emplace_back(std::move(element));
+      } else if (payloadPtr != nullptr && payloadPtr->IsObject()) {
+        appendElement(*payloadPtr);
       }
       if (elementList.empty()) {
         elementList.emplace_back(Element());
