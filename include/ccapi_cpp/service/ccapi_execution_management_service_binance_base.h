@@ -249,7 +249,6 @@ class ExecutionManagementServiceBinanceBase : public ExecutionManagementService 
                    "?" + queryString);
       } break;
       case Request::Operation::AMEND_ORDER: {
-        // spot: cancel and replace; derivatives: modify order in place
         req.method(this->isDerivatives ? http::verb::put : http::verb::post);
         std::string queryString;
         const std::map<std::string, std::string> param = request.getFirstParamWithDefault();
