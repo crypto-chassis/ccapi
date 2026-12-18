@@ -265,6 +265,7 @@ class ExecutionManagementServiceOkx : public ExecutionManagementService {
     document.AddMember("id", rj::Value(std::to_string(wsRequestId).c_str(), allocator).Move(), allocator);
     this->requestCorrelationIdByWsRequestIdByConnectionIdMap[wsConnectionPtr->id][wsRequestId] = request.getCorrelationId();
     Request::Operation operation = request.getOperation();
+    this->requestOperationByWsRequestIdByConnectionIdMap[wsConnectionPtr->id][wsRequestId] = operation;
     switch (operation) {
       case Request::Operation::CREATE_ORDER: {
         document.AddMember("op", rj::Value("order").Move(), allocator);
@@ -524,11 +525,43 @@ class ExecutionManagementServiceOkx : public ExecutionManagementService {
       auto it = document.FindMember("op");
       std::string op = it != document.MemberEnd() ? it->value.GetString() : "";
       if (op == "order" || op == "cancel-order") {
-        unsigned long wsRequestId = std::stoul(document["id"].GetString());
-        const auto& requestCorrelationId = this->requestCorrelationIdByWsRequestIdByConnectionIdMap.at(wsConnectionPtr->id).at(wsRequestId);
+        unsigned long wsRequestId{};
+        bool hasWsRequestId = false;
+        auto idIt = document.FindMember("id");
+        if (idIt != document.MemberEnd()) {
+          if (idIt->value.IsString()) {
+            try {
+              std::size_t pos{};
+              const std::string requestId = idIt->value.GetString();
+              wsRequestId = std::stoul(requestId, &pos);
+              hasWsRequestId = pos == requestId.size();
+            } catch (const std::exception&) {
+              hasWsRequestId = false;
+            }
+          } else if (idIt->value.IsUint64()) {
+            wsRequestId = idIt->value.GetUint64();
+            hasWsRequestId = true;
+          }
+        }
+        if (!hasWsRequestId) {
+          CCAPI_LOGGER_ERROR("received a websocket response without a request id: " + textMessageView);
+          return event;
+        }
+        const auto& requestInfo = this->eraseWebsocketRequestInfo(wsConnectionPtr->id, wsRequestId);
+        if (requestInfo.first.empty()) {
+          CCAPI_LOGGER_ERROR("received a websocket response for an unknown request id: " + textMessageView);
+          return event;
+        }
         event.setType(Event::Type::RESPONSE);
-        std::string code = document["code"].GetString();
-        if (code != "0") {
+        const auto& requestCorrelationId = requestInfo.first;
+        auto codeIt = document.FindMember("code");
+        bool hasError = codeIt == document.MemberEnd() || !codeIt->value.IsString() || std::string_view(codeIt->value.GetString()) != "0";
+        if (!hasError && document.HasMember("data") && document["data"].IsArray() && !document["data"].Empty() && document["data"][0].IsObject()) {
+          const rj::Value& data = document["data"][0];
+          auto sCodeIt = data.FindMember("sCode");
+          hasError = sCodeIt != data.MemberEnd() && sCodeIt->value.IsString() && std::string_view(sCodeIt->value.GetString()) != "0";
+        }
+        if (hasError) {
           message.setType(Message::Type::RESPONSE_ERROR);
           Element element;
           element.insert(CCAPI_ERROR_MESSAGE, textMessageView);
@@ -537,17 +570,17 @@ class ExecutionManagementServiceOkx : public ExecutionManagementService {
           messageList.emplace_back(std::move(message));
         } else {
           std::vector<Element> elementList;
-          if (op == "order") {
-            message.setType(Message::Type::CREATE_ORDER);
-          } else if (op == "cancel-order") {
-            message.setType(Message::Type::CANCEL_ORDER);
+          Request::Operation operation = requestInfo.second;
+          if (operation == Request::Operation::UNKNOWN) {
+            operation = op == "order" ? Request::Operation::CREATE_ORDER : Request::Operation::CANCEL_ORDER;
           }
+          auto messageTypeIt = this->requestOperationToMessageTypeMap.find(operation);
+          message.setType(messageTypeIt != this->requestOperationToMessageTypeMap.end() ? messageTypeIt->second : Message::Type::RESPONSE_ERROR);
           this->extractOrderInfoFromRequest(elementList, document);
           message.setElementList(elementList);
           message.setCorrelationIdList({requestCorrelationId});
           messageList.emplace_back(std::move(message));
         }
-        this->requestCorrelationIdByWsRequestIdByConnectionIdMap.at(wsConnectionPtr->id).erase(wsRequestId);
       } else {
         message.setCorrelationIdList({correlationId});
         const rj::Value& arg = document["arg"];

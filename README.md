@@ -573,7 +573,7 @@ Received an event:
   ]
 Bye
 ```
-* Request operation types: `CREATE_ORDER`, `AMEND_ORDER`, `CANCEL_ORDER`, `GET_ORDER`, `GET_OPEN_ORDERS`, `CANCEL_OPEN_ORDERS`, `GET_ACCOUNTS`, `GET_ACCOUNT_BALANCES`, `GET_ACCOUNT_POSITIONS`.
+* Request operation types: `CREATE_ORDER`, `AMEND_ORDER`, `AMEND_ORDER_KEEP_PRIORITY`, `CANCEL_ORDER`, `GET_ORDER`, `GET_OPEN_ORDERS`, `CANCEL_OPEN_ORDERS`, `GET_ACCOUNTS`, `GET_ACCOUNT_BALANCES`, `GET_ACCOUNT_POSITIONS`.
 * Request parameter names: `SIDE`, `QUANTITY`, `LIMIT_PRICE`, `ACCOUNT_ID`, `ACCOUNT_TYPE`, `ORDER_ID`, `CLIENT_ORDER_ID`, `PARTY_ID`, `ORDER_TYPE`, `LEVERAGE`. Instead of these convenient names you can also choose to use arbitrary parameter names and they will be passed to the exchange's native API. See [this example](example/execution_management_advanced_request/main.cpp).
 
 **Objective 2:**
@@ -775,7 +775,9 @@ request.appendParam({
 ```
 
 #### Send request by Websocket API
-For okx, cryptocom:
+`CREATE_ORDER`, `AMEND_ORDER`, `AMEND_ORDER_KEEP_PRIORITY` and `CANCEL_ORDER` can be sent by the Websocket API. The response of the request is delivered as an `Event::Type::RESPONSE` event whose messages bear the correlation id of the request (or as `Event::Type::RESPONSE_ERROR` if the exchange rejects the request).
+
+For bitget-uta, okx, cryptocom:
 ```
 std::string websocketOrderEntrySubscriptionCorrelationId("any");
 Subscription subscription("bybit", "", "ORDER_UPDATE", "", websocketOrderEntrySubscriptionCorrelationId);
@@ -789,7 +791,7 @@ request.appendParam({
 });
 session.sendRequestByWebsocket(websocketOrderEntrySubscriptionCorrelationId, request);
 ```
-For bybit, binance, binance-usds-futures, binance-coin-futures:
+For bybit, binance, binance-usds-futures, binance-coin-futures, kraken, gateio, gateio-perpetual-futures:
 ```
 std::string websocketOrderEntrySubscriptionCorrelationId("any");
 Subscription subscription_1("bybit", "", "ORDER_UPDATE");

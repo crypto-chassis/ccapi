@@ -255,7 +255,10 @@ class ExecutionManagementServiceCryptocom : public ExecutionManagementService {
       } break;
       default:
         this->convertRequestForWebsocketCustom(document, allocator, wsConnectionPtr, request, wsRequestId, now, symbolId, credential);
+        return;
     }
+    this->requestCorrelationIdByWsRequestIdByConnectionIdMap[wsConnectionPtr->id][wsRequestId] = request.getCorrelationId();
+    this->requestOperationByWsRequestIdByConnectionIdMap[wsConnectionPtr->id][wsRequestId] = request.getOperation();
   }
 
   void extractOrderInfoFromRequest(std::vector<Element>& elementList, const Request& request, const Request::Operation operation,
@@ -443,7 +446,35 @@ class ExecutionManagementServiceCryptocom : public ExecutionManagementService {
       }
     } else if (method == "private/create-order" || method == "private/cancel-order") {
       if (itCode != document.MemberEnd()) {
+        unsigned long wsRequestId{};
+        bool hasWsRequestId = false;
+        auto itId = document.FindMember("id");
+        if (itId != document.MemberEnd()) {
+          if (itId->value.IsString()) {
+            try {
+              std::size_t pos{};
+              const std::string requestId = itId->value.GetString();
+              wsRequestId = std::stoul(requestId, &pos);
+              hasWsRequestId = pos == requestId.size();
+            } catch (const std::exception&) {
+              hasWsRequestId = false;
+            }
+          } else if (itId->value.IsUint64()) {
+            wsRequestId = itId->value.GetUint64();
+            hasWsRequestId = true;
+          }
+        }
+        if (!hasWsRequestId) {
+          CCAPI_LOGGER_ERROR("received a websocket response without a request id: " + std::string(textMessageView));
+          return event;
+        }
+        const auto& requestInfo = this->eraseWebsocketRequestInfo(wsConnectionPtr->id, wsRequestId);
+        if (requestInfo.first.empty()) {
+          CCAPI_LOGGER_ERROR("received a websocket response for an unknown request id: " + std::string(textMessageView));
+          return event;
+        }
         event.setType(Event::Type::RESPONSE);
+        message.setCorrelationIdList({requestInfo.first});
         std::string code = itCode->value.GetString();
         if (code != "0") {
           message.setType(Message::Type::RESPONSE_ERROR);
@@ -453,14 +484,12 @@ class ExecutionManagementServiceCryptocom : public ExecutionManagementService {
           messageList.emplace_back(std::move(message));
         } else {
           std::vector<Element> elementList;
-          Request::Operation operation;
-          if (method == "private/create-order") {
-            message.setType(Message::Type::CREATE_ORDER);
-            operation = Request::Operation::CREATE_ORDER;
-          } else if (method == "private/cancel-order") {
-            message.setType(Message::Type::CANCEL_ORDER);
-            operation = Request::Operation::CANCEL_ORDER;
+          Request::Operation operation = requestInfo.second;
+          if (operation == Request::Operation::UNKNOWN) {
+            operation = method == "private/create-order" ? Request::Operation::CREATE_ORDER : Request::Operation::CANCEL_ORDER;
           }
+          auto messageTypeIt = this->requestOperationToMessageTypeMap.find(operation);
+          message.setType(messageTypeIt != this->requestOperationToMessageTypeMap.end() ? messageTypeIt->second : Message::Type::RESPONSE_ERROR);
           this->extractOrderInfoFromRequest(elementList, operation, document);
           message.setElementList(elementList);
           messageList.emplace_back(std::move(message));
