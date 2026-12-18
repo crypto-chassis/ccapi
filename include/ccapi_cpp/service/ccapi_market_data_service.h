@@ -1213,39 +1213,43 @@ class MarketDataService : public Service {
       if (waitMilliseconds > 0) {
         TimerPtr timerPtr(new boost::asio::steady_timer(*this->serviceContextPtr->ioContextPtr, std::chrono::milliseconds(waitMilliseconds)));
         timerPtr->async_wait([wsConnectionPtr, channelId, symbolId, field, optionMap, correlationIdList, previousConflateTp, interval, gracePeriod,
-                              this](ErrorCode const& ec) {
-          if (this->wsConnectionPtrByIdMap.find(wsConnectionPtr->id) != this->wsConnectionPtrByIdMap.end()) {
+                              weakThat = this->weak_from_base<MarketDataService>()](ErrorCode const& ec) {
+          auto that = weakThat.lock();
+          if (!that) {
+            return;
+          }
+          if (that->wsConnectionPtrByIdMap.find(wsConnectionPtr->id) != that->wsConnectionPtrByIdMap.end()) {
             if (ec) {
               if (ec != boost::asio::error::operation_aborted) {
                 CCAPI_LOGGER_ERROR("wsConnection = " + toString(*wsConnectionPtr) + ", conflate timer error: " + ec.message());
-                this->onError(Event::Type::SUBSCRIPTION_STATUS, Message::Type::GENERIC_ERROR, ec, "timer");
+                that->onError(Event::Type::SUBSCRIPTION_STATUS, Message::Type::GENERIC_ERROR, ec, "timer");
               }
             } else {
               if (
 
-                  this->wsConnectionPtrByIdMap.at(wsConnectionPtr->id)->status == WsConnection::Status::OPEN
+                  that->wsConnectionPtrByIdMap.at(wsConnectionPtr->id)->status == WsConnection::Status::OPEN
 
               ) {
                 auto conflateTp = previousConflateTp + interval;
-                if (conflateTp > this->previousConflateTimeMapByConnectionIdChannelIdSymbolIdMap.at(wsConnectionPtr->id).at(channelId).at(symbolId)) {
+                if (conflateTp > that->previousConflateTimeMapByConnectionIdChannelIdSymbolIdMap.at(wsConnectionPtr->id).at(channelId).at(symbolId)) {
                   Event event;
                   event.setType(Event::Type::SUBSCRIPTION_DATA);
                   std::vector<Element> elementList;
                   if (field == CCAPI_MARKET_DEPTH) {
-                    std::map<Decimal, std::string>& snapshotBid = this->snapshotBidByConnectionIdChannelIdSymbolIdMap[wsConnectionPtr->id][channelId][symbolId];
-                    std::map<Decimal, std::string>& snapshotAsk = this->snapshotAskByConnectionIdChannelIdSymbolIdMap[wsConnectionPtr->id][channelId][symbolId];
-                    this->updateElementListWithUpdateMarketDepth(field, optionMap, snapshotBid, std::map<Decimal, std::string>(), snapshotAsk,
+                    std::map<Decimal, std::string>& snapshotBid = that->snapshotBidByConnectionIdChannelIdSymbolIdMap[wsConnectionPtr->id][channelId][symbolId];
+                    std::map<Decimal, std::string>& snapshotAsk = that->snapshotAskByConnectionIdChannelIdSymbolIdMap[wsConnectionPtr->id][channelId][symbolId];
+                    that->updateElementListWithUpdateMarketDepth(field, optionMap, snapshotBid, std::map<Decimal, std::string>(), snapshotAsk,
                                                                  std::map<Decimal, std::string>(), elementList, true);
                   } else if (field == CCAPI_TRADE || field == CCAPI_AGG_TRADE) {
-                    this->updateElementListWithCalculatedCandlestick(wsConnectionPtr, channelId, symbolId, field, elementList);
+                    that->updateElementListWithCalculatedCandlestick(wsConnectionPtr, channelId, symbolId, field, elementList);
                   }
                   CCAPI_LOGGER_TRACE("elementList = " + toString(elementList));
-                  this->previousConflateTimeMapByConnectionIdChannelIdSymbolIdMap.at(wsConnectionPtr->id).at(channelId).at(symbolId) = conflateTp;
+                  that->previousConflateTimeMapByConnectionIdChannelIdSymbolIdMap.at(wsConnectionPtr->id).at(channelId).at(symbolId) = conflateTp;
                   std::vector<Message> messageList;
                   if (!elementList.empty()) {
                     Message message;
                     message.setTimeReceived(conflateTp);
-                    message.setType(this->convertFieldToMessageType(field));
+                    message.setType(that->convertFieldToMessageType(field));
                     message.setRecapType(Message::RecapType::NONE);
                     message.setTime(field == CCAPI_MARKET_DEPTH ? conflateTp : previousConflateTp);
                     message.setElementList(elementList);
@@ -1254,7 +1258,7 @@ class MarketDataService : public Service {
                   }
                   if (!messageList.empty()) {
                     event.addMessages(messageList);
-                    this->eventHandler(event, nullptr);
+                    that->eventHandler(event, nullptr);
                   }
                 }
                 auto now = UtilTime::now();
@@ -1262,7 +1266,7 @@ class MarketDataService : public Service {
                   conflateTp += interval;
                 }
                 CCAPI_LOGGER_TRACE("about to set conflate timer");
-                this->setConflateTimer(conflateTp, interval, gracePeriod, wsConnectionPtr, channelId, symbolId, field, optionMap, correlationIdList);
+                that->setConflateTimer(conflateTp, interval, gracePeriod, wsConnectionPtr, channelId, symbolId, field, optionMap, correlationIdList);
               }
             }
           }
@@ -1441,13 +1445,21 @@ class MarketDataService : public Service {
         int delayMilliseconds = std::stoi(optionMap.at(CCAPI_FETCH_MARKET_DEPTH_INITIAL_SNAPSHOT_DELAY_MILLISECONDS));
         if (delayMilliseconds > 0) {
           TimerPtr timerPtr(new boost::asio::steady_timer(*this->serviceContextPtr->ioContextPtr, std::chrono::milliseconds(delayMilliseconds)));
-          timerPtr->async_wait([wsConnectionPtr, exchangeSubscriptionId, delayMilliseconds, that = this](ErrorCode const& ec) {
-            if (ec) {
-              that->onError(Event::Type::SUBSCRIPTION_STATUS, Message::Type::GENERIC_ERROR, ec, "timer");
-            } else {
-              that->buildOrderBookInitial(wsConnectionPtr, exchangeSubscriptionId, delayMilliseconds);
-            }
-          });
+          timerPtr->async_wait(
+              [wsConnectionPtr, exchangeSubscriptionId, delayMilliseconds, weakThat = this->weak_from_base<MarketDataService>()](ErrorCode const& ec) {
+                auto that = weakThat.lock();
+                if (!that) {
+                  return;
+                }
+                if (ec) {
+                  if (ec != boost::asio::error::operation_aborted) {
+                    CCAPI_LOGGER_ERROR("wsConnection = " + toString(*wsConnectionPtr) + ", order book initial snapshot timer error: " + ec.message());
+                    that->onError(Event::Type::SUBSCRIPTION_STATUS, Message::Type::GENERIC_ERROR, ec, "timer");
+                  }
+                } else {
+                  that->buildOrderBookInitial(wsConnectionPtr, exchangeSubscriptionId, delayMilliseconds);
+                }
+              });
           this->fetchMarketDepthInitialSnapshotTimerByConnectionIdExchangeSubscriptionIdMap[wsConnectionPtr->id][exchangeSubscriptionId] = timerPtr;
         } else {
           this->buildOrderBookInitial(wsConnectionPtr, exchangeSubscriptionId, delayMilliseconds);
@@ -1461,19 +1473,33 @@ class MarketDataService : public Service {
   void buildOrderBookInitialOnFail(std::shared_ptr<WsConnection> wsConnectionPtr, const std::string& exchangeSubscriptionId, long delayMilliseconds) {
     CCAPI_LOGGER_ERROR("buildOrderBookInitialOnFail: wsConnectionPtr = " + toString(*wsConnectionPtr) + ", exchangeSubscriptionId = " + exchangeSubscriptionId +
                        ", delayMilliseconds = " + toString(delayMilliseconds));
+    if (!this->shouldContinue.load()) {
+      return;
+    }
     auto thisDelayMilliseconds = delayMilliseconds > 0 ? delayMilliseconds * 2 : 1000;
     TimerPtr timerPtr(new boost::asio::steady_timer(*this->serviceContextPtr->ioContextPtr, std::chrono::milliseconds(thisDelayMilliseconds)));
-    timerPtr->async_wait([wsConnectionPtr, exchangeSubscriptionId, thisDelayMilliseconds, that = this](ErrorCode const& ec) {
-      if (ec) {
-        that->onError(Event::Type::SUBSCRIPTION_STATUS, Message::Type::GENERIC_ERROR, ec, "timer");
-      } else {
-        that->buildOrderBookInitial(wsConnectionPtr, exchangeSubscriptionId, thisDelayMilliseconds);
-      }
-    });
+    timerPtr->async_wait(
+        [wsConnectionPtr, exchangeSubscriptionId, thisDelayMilliseconds, weakThat = this->weak_from_base<MarketDataService>()](ErrorCode const& ec) {
+          auto that = weakThat.lock();
+          if (!that) {
+            return;
+          }
+          if (ec) {
+            if (ec != boost::asio::error::operation_aborted) {
+              CCAPI_LOGGER_ERROR("wsConnection = " + toString(*wsConnectionPtr) + ", order book initial snapshot retry timer error: " + ec.message());
+              that->onError(Event::Type::SUBSCRIPTION_STATUS, Message::Type::GENERIC_ERROR, ec, "timer");
+            }
+          } else {
+            that->buildOrderBookInitial(wsConnectionPtr, exchangeSubscriptionId, thisDelayMilliseconds);
+          }
+        });
     this->fetchMarketDepthInitialSnapshotTimerByConnectionIdExchangeSubscriptionIdMap[wsConnectionPtr->id][exchangeSubscriptionId] = timerPtr;
   }
 
   void buildOrderBookInitial(std::shared_ptr<WsConnection> wsConnectionPtr, const std::string& exchangeSubscriptionId, long delayMilliseconds) {
+    if (!this->shouldContinue.load()) {
+      return;
+    }
     auto now = UtilTime::now();
     http::request<http::string_body> req;
     std::string symbolId = this->channelIdSymbolIdByConnectionIdExchangeSubscriptionIdMap[wsConnectionPtr->id][exchangeSubscriptionId][CCAPI_SYMBOL_ID];
@@ -1492,6 +1518,14 @@ class MarketDataService : public Service {
           auto timeReceived = UtilTime::now();
           int statusCode = res.result_int();
           boost::beast::string_view bodyView(res.body());
+          auto versionIdMapIt = that->marketDataMessageDataBufferByConnectionIdExchangeSubscriptionIdVersionIdMap.find(wsConnectionPtr->id);
+          if (!that->shouldContinue.load() || versionIdMapIt == that->marketDataMessageDataBufferByConnectionIdExchangeSubscriptionIdVersionIdMap.end() ||
+              versionIdMapIt->second.find(exchangeSubscriptionId) == versionIdMapIt->second.end() ||
+              versionIdMapIt->second.at(exchangeSubscriptionId).empty()) {
+            CCAPI_LOGGER_WARN("skip processing order book initial snapshot for exchangeSubscriptionId = " + exchangeSubscriptionId +
+                              " because the subscription state has been cleared");
+            return;
+          }
           if (statusCode / 100 == 2 && !that->doesHttpBodyContainError(bodyView)) {
             try {
               that->jsonDocumentAllocator.Clear();

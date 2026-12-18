@@ -362,6 +362,11 @@ class Service : public std::enable_shared_from_this<Service> {
     return std::static_pointer_cast<Derived>(shared_from_this());
   }
 
+  template <typename Derived>
+  std::weak_ptr<Derived> weak_from_base() {
+    return std::weak_ptr<Derived>(this->shared_from_base<Derived>());
+  }
+
   void sendRequest(const http::request<http::string_body>& req, std::function<void(const beast::error_code&)> errorHandler,
                    std::function<void(const http::response<http::string_body>&)> responseHandler, long timeoutMilliseconds) {
 #if defined(CCAPI_ENABLE_LOG_DEBUG) || defined(CCAPI_ENABLE_LOG_TRACE)
@@ -1519,9 +1524,14 @@ class Service : public std::enable_shared_from_this<Service> {
     if (!this->wsConnectionPendingPingingByConnectionIdMap[wsConnectionPtr->id]) {
       std::visit(
           [&](auto& streamPtr) {
-            streamPtr->async_ping(boost::beast::websocket::ping_data(payload), [that = this, wsConnectionPtr](ErrorCode const& ec) {
-              that->wsConnectionPendingPingingByConnectionIdMap[wsConnectionPtr->id] = false;
-            });
+            streamPtr->async_ping(boost::beast::websocket::ping_data(payload),
+                                  [wsConnectionPtr, weakThat = this->weak_from_base<Service>()](ErrorCode const& ec) {
+                                    auto that = weakThat.lock();
+                                    if (!that) {
+                                      return;
+                                    }
+                                    that->wsConnectionPendingPingingByConnectionIdMap[wsConnectionPtr->id] = false;
+                                  });
             this->wsConnectionPendingPingingByConnectionIdMap[wsConnectionPtr->id] = true;
           },
           wsConnectionPtr->streamPtr);
