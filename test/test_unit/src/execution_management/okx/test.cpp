@@ -819,6 +819,42 @@ TEST_F(ExecutionManagementServiceOkxTest, createEventWebsocketTradeCancelOrder) 
   EXPECT_EQ(element.getValue(CCAPI_EM_ORDER_ID), "325631903554482176");
 }
 
+TEST_F(ExecutionManagementServiceOkxTest, createEventWebsocketTradePlaceOrderErrors) {
+  Subscription subscription("okx", "BTC-USDT", "ORDER_UPDATE", "", "any");
+  std::string requestCorrelationId("123");
+  for (const auto& textMessage : {std::string(R"({"code": "1", "data": [], "id": "1512", "msg": "Insufficient balance", "op": "order"})"),
+                                  std::string(R"({"code": "0", "data": [{"clOrdId": "", "ordId": "", "sCode": "51008", "sMsg": "Order failed"}], "id": "1512",
+                                   "msg": "", "op": "order"})")}) {
+    rj::Document document;
+    document.Parse<rj::kParseNumbersAsStringsFlag>(textMessage.c_str());
+    WsConnection wsConnection;
+    this->service->requestCorrelationIdByWsRequestIdByConnectionIdMap[wsConnection.id][1512] = requestCorrelationId;
+    this->service->requestOperationByWsRequestIdByConnectionIdMap[wsConnection.id][1512] = Request::Operation::CREATE_ORDER;
+    auto messageList = this->service->createEvent(std::make_shared<WsConnection>(), subscription, textMessage, document, "", this->now).getMessageList();
+    EXPECT_EQ(messageList.size(), 1);
+    verifyCorrelationId(messageList, requestCorrelationId);
+    auto message = messageList.at(0);
+    EXPECT_EQ(message.getType(), Message::Type::RESPONSE_ERROR);
+    EXPECT_FALSE(message.getElementList().at(0).getValue(CCAPI_ERROR_MESSAGE).empty());
+    EXPECT_EQ(this->service->requestCorrelationIdByWsRequestIdByConnectionIdMap.at(wsConnection.id).count(1512), 0);
+  }
+}
+
+TEST_F(ExecutionManagementServiceOkxTest, createEventWebsocketTradeUnknownRequestId) {
+  Subscription subscription("okx", "BTC-USDT", "ORDER_UPDATE", "", "any");
+  for (const auto& textMessage : {std::string(R"({"code": "0", "data": [], "id": "1512", "msg": "", "op": "order"})"),
+                                  std::string(R"({"code": "0", "data": [], "id": "not-a-number", "msg": "", "op": "cancel-order"})"),
+                                  std::string(R"({"code": "0", "data": [], "msg": "", "op": "order"})")}) {
+    rj::Document document;
+    document.Parse<rj::kParseNumbersAsStringsFlag>(textMessage.c_str());
+    WsConnection wsConnection;
+    this->service->requestCorrelationIdByWsRequestIdByConnectionIdMap[wsConnection.id][1] = "123";
+    auto messageList = this->service->createEvent(std::make_shared<WsConnection>(), subscription, textMessage, document, "", this->now).getMessageList();
+    EXPECT_TRUE(messageList.empty());
+    EXPECT_EQ(this->service->requestCorrelationIdByWsRequestIdByConnectionIdMap.at(wsConnection.id).count(1), 1);
+  }
+}
+
 } /* namespace ccapi */
 #endif
 #endif
